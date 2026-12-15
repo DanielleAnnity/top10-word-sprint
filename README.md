@@ -8,24 +8,24 @@ Finds the ten most frequent words of a text, fast, in Node.js 22 with its standa
 It reads the one file in `/input` and writes `/output/<id>.out`: one `word count` line per word,
 highest count first, ties in byte order.
 
-- **Four bytes at a time.** Letters a-z all have bit `0x40` set and the whitespace bytes (space,
-  tab, LF, CR) never do, so `~chunk & 0x40404040` finds a word's end in a 4-byte chunk read
-  through a `DataView`.
-- **Words up to 12 letters are their own keys.** Their three chunks, zero-padded, are kept in a
-  dense `Int32Array` with their counts, found through an open-addressing index of `Int32Array`
-  slots: no strings, no hashing of bytes, no byte comparisons. Longer words are hashed and always
-  confirmed against their first occurrence, so hash collisions never merge two words.
-- **A small hot loop, compiled once with complete feedback.** Each test is a fresh process, so
-  V8's compile time counts as much as the counting. The hot loop handles only the short words
-  and leaves long words and table growth to other functions, which keeps its compile small. A
-  warm-up over a small built-in text takes every path of it, then it is compiled once,
-  synchronously, before the real input.
-- **Rare paths compiled only when they pay.** Long words, table growth and tie-breaking are
-  compiled only when a test does enough of them to repay the compile (for long words, judged
-  from the work still to come); the rest stay in V8's quick baseline tier, kept from being
-  compiled in the background, whose CPU time would count too.
+- **The counting is WebAssembly, run by Node's built-in `WebAssembly` global.** Each test is a
+  fresh process, so compile time counts as much as the counting. V8 compiles this small module
+  with its baseline compiler (Liftoff) in a fraction of a millisecond, where its optimizing
+  compiler took 4 to 9 ms for the same loop written in JavaScript. Nothing is installed and no
+  file is read but the input: the module's bytes are in `top10.js`.
+- **Its source is in this repository.** `wasm/module.js` is the module in the WebAssembly text
+  format, `wasm/asm.js` a small assembler for it. `node wasm/build.js` writes the bytes into
+  `top10.js`; `node wasm/build.js --check` confirms they are the source's.
+- **Eight bytes at a time.** Letters a-z all have bit `0x40` set and the whitespace bytes (space,
+  tab, LF, CR) never do, so `~chunk & 0x4040404040404040` marks the whitespace in an 8-byte chunk
+  and its lowest set bit where the word ends.
+- **Words up to 15 letters are their own keys.** Their two chunks, zero-padded, are kept densely
+  with their counts, found through an open-addressing index: no strings, no hashing of bytes, no
+  byte comparisons. Longer words are hashed and always confirmed byte for byte against their
+  first occurrence, so hash collisions never merge two words.
 
-`main.ts` loads `top10.js`; all the code is there.
+`main.ts` loads `top10.js`, which reads the input into the module's memory, runs it and writes
+the answer.
 
 ## Run it
 
