@@ -8,22 +8,23 @@ Finds the ten most frequent words of a text, fast, in Node.js 22 with its standa
 It reads the one file in `/input` and writes `/output/<id>.out`: one `word count` line per word,
 highest count first, ties in byte order.
 
+- **The counting is asm.js.** asm.js is the subset of JavaScript in which every value is a
+  32-bit integer (`x | 0`) and memory is one `ArrayBuffer`. It is plain JavaScript source and runs
+  as such anywhere; V8 also recognizes it and compiles it when first called, with no warm-up, no
+  type feedback and no deoptimization. Each test is a fresh process, so that compile counts as
+  much as the counting; a few V8 flags, set at start through Node's built-in `v8` binding, keep it
+  small.
 - **Four bytes at a time.** Letters a-z all have bit `0x40` set and the whitespace bytes (space,
-  tab, LF, CR) never do, so `~chunk & 0x40404040` finds a word's end in a 4-byte chunk read
-  through a `DataView`.
-- **Words up to 12 letters are their own keys.** Their three chunks, zero-padded, are kept in a
-  dense `Int32Array` with their counts, found through an open-addressing index of `Int32Array`
-  slots: no strings, no hashing of bytes, no byte comparisons. Longer words are hashed and always
-  confirmed against their first occurrence, so hash collisions never merge two words.
-- **A small hot loop, compiled once with complete feedback.** Each test is a fresh process, so
-  V8's compile time counts as much as the counting. The hot loop handles only the short words
-  and leaves long words and table growth to other functions, which keeps its compile small. A
-  warm-up over a small built-in text takes every path of it, then it is compiled once,
-  synchronously, before the real input.
-- **Rare paths compiled only when they pay.** Long words, table growth and tie-breaking are
-  compiled only when a test does enough of them to repay the compile (for long words, judged
-  from the work still to come); the rest stay in V8's quick baseline tier, kept from being
-  compiled in the background, whose CPU time would count too.
+  tab, LF, CR) never do, so `~chunk & 0x40404040` finds a word's end in a 4-byte chunk. asm.js
+  reads memory only at multiples of 4, so a chunk at any offset is put together from the two
+  aligned words it straddles.
+- **Words of 1 to 3 letters are counted in a direct table**, 5 bits a letter making the slot: no
+  hashing, no probing.
+- **Words of 4 to 12 letters are their own keys.** Their three chunks, zero-padded, are kept
+  densely with their counts, found through an open-addressing index: no strings, no byte
+  comparisons. Longer words are hashed and always confirmed against their first occurrence, so
+  hash collisions never merge two words.
+- **The ten best are picked in one pass**, ties broken by comparing the words a chunk at a time.
 
 `main.ts` loads `top10.js`; all the code is there.
 
